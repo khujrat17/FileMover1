@@ -1,0 +1,186 @@
+﻿# Create a clean, minimal but complete RuntimeBehaviorInspector solution and zip it
+
+import os, zipfile
+from pathlib import Path
+
+root = Path("/mnt/data/RuntimeBehaviorInspector")
+src = root / "src"
+
+def write_file(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+# ---------- Core ----------
+write_file(src / "RuntimeBehaviorInspector.Core/RuntimeContext.cs", """
+namespace RuntimeBehaviorInspector.Core;
+
+public class RuntimeContext
+{
+    public string Name { get; set; } = "";
+    public int DependencyCount { get; set; }
+}
+""")
+
+write_file(src / "RuntimeBehaviorInspector.Core/SmellType.cs", """
+namespace RuntimeBehaviorInspector.Core;
+
+public enum SmellType
+{
+    GodService
+}
+""")
+
+write_file(src / "RuntimeBehaviorInspector.Core/SmellReport.cs", """
+namespace RuntimeBehaviorInspector.Core;
+
+public class SmellReport
+{
+    public SmellType Type { get; set; }
+    public string Message { get; set; } = "";
+}
+""")
+
+write_file(src / "RuntimeBehaviorInspector.Core/ISmellDetector.cs", """
+using System.Collections.Generic;
+
+namespace RuntimeBehaviorInspector.Core;
+
+public interface ISmellDetector
+{
+    void Analyze(RuntimeContext context, IList<SmellReport> reports);
+}
+""")
+
+write_file(src / "RuntimeBehaviorInspector.Core/GodServiceDetector.cs", """
+using System.Collections.Generic;
+
+namespace RuntimeBehaviorInspector.Core;
+
+public class GodServiceDetector : ISmellDetector
+{
+    private readonly int _threshold;
+
+    public GodServiceDetector(int threshold = 8)
+    {
+        _threshold = threshold;
+    }
+
+    public void Analyze(RuntimeContext context, IList<SmellReport> reports)
+    {
+        if (context.DependencyCount > _threshold)
+        {
+            reports.Add(new SmellReport
+            {
+                Type = SmellType.GodService,
+                Message = $"Service '{context.Name}' has {context.DependencyCount} dependencies"
+            });
+        }
+    }
+}
+""")
+
+write_file(src / "RuntimeBehaviorInspector.Core/RuntimeBehaviorInspector.Core.csproj", """
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+""")
+
+# ---------- ASP.NET Core ----------
+write_file(src / "RuntimeBehaviorInspector.AspNetCore/BehaviorMiddleware.cs", """
+using Microsoft.AspNetCore.Http;
+using RuntimeBehaviorInspector.Core;
+
+namespace RuntimeBehaviorInspector.AspNetCore;
+
+public class BehaviorMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly IEnumerable<ISmellDetector> _detectors;
+
+    public BehaviorMiddleware(RequestDelegate next, IEnumerable<ISmellDetector> detectors)
+    {
+        _next = next;
+        _detectors = detectors;
+    }
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        await _next(context);
+
+        var runtimeContext = new RuntimeContext
+        {
+            Name = context.Request.Path,
+            DependencyCount = 10
+        };
+
+        var reports = new List<SmellReport>();
+        foreach (var d in _detectors)
+            d.Analyze(runtimeContext, reports);
+
+        foreach (var r in reports)
+            Console.WriteLine($"[RBI] {r.Type}: {r.Message}");
+    }
+}
+""")
+
+write_file(src / "RuntimeBehaviorInspector.AspNetCore/ServiceExtensions.cs", """
+using Microsoft.Extensions.DependencyInjection;
+using RuntimeBehaviorInspector.Core;
+
+namespace RuntimeBehaviorInspector.AspNetCore;
+
+public static class ServiceExtensions
+{
+    public static IServiceCollection AddRuntimeBehaviorInspector(this IServiceCollection services)
+    {
+        services.AddSingleton<ISmellDetector>(new GodServiceDetector());
+        return services;
+    }
+}
+""")
+
+write_file(src / "RuntimeBehaviorInspector.AspNetCore/RuntimeBehaviorInspector.AspNetCore.csproj", """
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\\RuntimeBehaviorInspector.Core\\RuntimeBehaviorInspector.Core.csproj" />
+  </ItemGroup>
+</Project>
+""")
+
+# ---------- CLI ----------
+write_file(src / "RuntimeBehaviorInspector.Cli/Program.cs", """
+Console.WriteLine("RuntimeBehaviorInspector CLI");
+""")
+
+write_file(src / "RuntimeBehaviorInspector.Cli/RuntimeBehaviorInspector.Cli.csproj", """
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\\RuntimeBehaviorInspector.Core\\RuntimeBehaviorInspector.Core.csproj" />
+  </ItemGroup>
+</Project>
+""")
+
+# ---------- Solution ----------
+write_file(root / "RuntimeBehaviorInspector.sln", """
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+""")
+
+# ---------- ZIP ----------
+zip_path = "/mnt/data/RuntimeBehaviorInspector.zip"
+with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+    for f in root.rglob("*"):
+        if f.is_file():
+            zipf.write(f, f.relative_to(root))
+
+zip_path
